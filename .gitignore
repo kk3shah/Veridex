@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+venv/
+.env
+*.log
+*.txt
+temp_*.jpg
+uploads/
+!README.md
