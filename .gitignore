@@ -7,3 +7,5 @@ venv/
 temp_*.jpg
 uploads/
 !README.md
+
+uploads2/

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Veridex | Forensic AI Detection</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+
+    <!-- Tailwind -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        veridex: {
+                            black: "#161616",
+                            gray: "#595960",
+                            red: "#D1292F",
+                            amber: "#E9A826",
+                            green: "#11805A",
+                            bg: "#F5F5F5"
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React via CDN (ES Modules) -->
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.2.0",
+            "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.294.0"
+        }
+    }
+    </script>
+</head>
+
+<body class="bg-veridex-bg text-veridex-black">
+    <div id="root"></div>
+
+    <script type="module">
+        import React, { useState, useEffect } from 'react';
+        import ReactDOM from 'react-dom/client';
+        import { Upload, ShieldAlert, CheckCircle, FileAudio, FileVideo, FileImage } from 'lucide-react';
+
+        const API_BASE = window.location.origin; // Same origin if served by FastAPI
+
+        function App() {
+            const [file, setFile] = useState(null);
+            const [analyzing, setAnalyzing] = useState(false);
+            const [result, setResult] = useState(null);
+            const [error, setError] = useState(null);
+
+            const handleFileChange = (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    setFile(e.target.files[0]);
+                    setResult(null);
+                    setError(null);
+                }
+            };
+
+            const analyze = async () => {
+                if (!file) return;
+                setAnalyzing(true);
+                setError(null);
+
+                const formData = new FormData();
+                formData.append('file', file);
+
+                let endpoint = '/analyze/image';
+                if (file.type.startsWith('audio')) endpoint = '/analyze/audio';
+                if (file.type.startsWith('video')) endpoint = '/analyze/video';
+
+                try {
+                    const res = await fetch(`${API_BASE}${endpoint}`, {
+                        method: 'POST',
+                        body: formData,
+                    });
+                    if (!res.ok) throw new Error('Analysis failed');
+                    const data = await res.json();
+                    setResult(data);
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setAnalyzing(false);
+                }
+            };
+
+            const getRiskColor = (band) => {
+                if (band === 'red') return 'text-veridex-red';
+                if (band === 'amber') return 'text-veridex-amber';
+                return 'text-veridex-green';
+            };
+
+            const getRiskBg = (band) => {
+                if (band === 'red') return 'bg-red-50 border-veridex-red';
+                if (band === 'amber') return 'bg-yellow-50 border-veridex-amber';
+                return 'bg-green-50 border-veridex-green';
+            };
+
+            return React.createElement('div', { className: "min-h-screen p-8 max-w-5xl mx-auto" }, [
+                // Header
+                React.createElement('header', { className: "flex items-center gap-4 mb-12", key: "header" }, [
+                    React.createElement('div', { className: "w-10 h-10 bg-veridex-black text-white flex items-center justify-center font-bold rounded" }, "V"),
+                    React.createElement('h1', { className: "text-2xl font-bold tracking-tight" }, [
+                        "Veridex ",
+                        React.createElement('span', { className: "text-veridex-gray font-normal text-lg" }, "Forensic Engine")
+                    ])
+                ]),
+
+                // Main
+                React.createElement('main', { className: "grid md:grid-cols-2 gap-12", key: "main" }, [
+                    // Upload Zone
+                    React.createElement('section', { className: "space-y-6", key: "upload" }, [
+                        React.createElement('div', { className: "bg-white border-2 border-dashed border-gray-300 hover:border-veridex-black transition-colors cursor-pointer relative h-64 flex flex-col items-center justify-center text-center p-8 rounded-xl shadow-sm" }, [
+                            React.createElement('input', {
+                                type: "file",
+                                className: "absolute inset-0 w-full h-full opacity-0 cursor-pointer",
+                                onChange: handleFileChange,
+                                accept: "image/*,audio/*,video/*"
+                            }),
+                            React.createElement(Upload, { className: "w-12 h-12 text-veridex-gray mb-4" }),
+                            React.createElement('h3', { className: "font-medium text-lg" }, "Drop media to analyze"),
+                            React.createElement('p', { className: "text-veridex-gray text-sm mt-2" }, "Supports JPG, PNG, MP3, WAV, MP4"),
+                            file && React.createElement('div', { className: "mt-4 bg-gray-100 px-4 py-2 rounded flex items-center gap-2" }, [
+                                React.createElement(FileImage, { className: "w-4 h-4" }),
+                                React.createElement('span', { className: "text-sm font-mono truncate max-w-[200px]" }, file.name)
+                            ])
+                        ]),
+
+                        React.createElement('button', {
+                            onClick: analyze,
+                            disabled: !file || analyzing,
+                            className: "bg-veridex-black text-white px-6 py-3 rounded-lg font-medium hover:bg-gray-800 transition-colors w-full disabled:opacity-50"
+                        }, analyzing ? 'Analyzing Artifacts...' : 'Run Forensic Analysis'),
+
+                        error && React.createElement('div', { className: "p-4 bg-red-100 text-red-800 rounded-lg text-sm" }, error)
+                    ]),
+
+                    // Results Zone
+                    React.createElement('section', { key: "results" }, [
+                        !result ? React.createElement('div', { className: "h-full flex items-center justify-center text-veridex-gray/50 border-2 border-dashed border-gray-100 rounded-xl min-h-[300px]" }, [
+                            React.createElement('div', { className: "text-center" }, [
+                                React.createElement(ShieldAlert, { className: "w-16 h-16 mx-auto mb-4 opacity-20" }),
+                                React.createElement('p', {}, "Results will appear here")
+                            ])
+                        ]) : React.createElement('div', { className: `bg-white border border-gray-200 rounded-xl p-6 shadow-sm border-l-4 ${getRiskBg(result.risk_band)}` }, [
+                            React.createElement('div', { className: "flex justify-between items-start mb-6" }, [
+                                React.createElement('div', {}, [
+                                    React.createElement('h2', { className: "text-sm font-bold text-veridex-gray uppercase tracking-wider mb-1" }, "Authenticity Score"),
+                                    React.createElement('div', { className: `text-6xl font-black ${getRiskColor(result.risk_band)}` }, [
+                                        result.score,
+                                        React.createElement('span', { className: "text-2xl text-gray-400 font-medium" }, "/10")
+                                    ])
+                                ]),
+                                React.createElement('div', { className: `px-3 py-1 rounded-full text-sm font-bold uppercase tracking-wider ${result.risk_band === 'red' ? 'bg-red-100 text-veridex-red' : result.risk_band === 'amber' ? 'bg-yellow-100 text-veridex-amber' : 'bg-green-100 text-veridex-green'}` },
+                                    result.risk_band + " RISK"
+                                )
+                            ]),
+                            React.createElement('div', { className: "space-y-4" }, [
+                                React.createElement('div', {}, [
+                                    React.createElement('h3', { className: "text-sm font-semibold mb-1" }, "Forensic Explanation"),
+                                    React.createElement('p', { className: "text-veridex-gray leading-relaxed" }, result.explanation)
+                                ]),
+                                React.createElement('div', { className: "pt-4 border-t border-gray-100 flex justify-between text-xs text-gray-400 font-mono" }, [
+                                    React.createElement('span', {}, "ID: " + result.id.slice(0, 8)),
+                                    React.createElement('span', {}, new Date(result.timestamp * 1000).toLocaleString())
+                                ])
+                            ])
+                        ])
+                    ])
+                ]),
+
+                // Footer
+                React.createElement('footer', { className: "mt-20 text-center text-veridex-gray text-sm", key: "footer" }, "Veridex MVP v1.0.0 © 2025")
+            ]);
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(React.createElement(App));
+    </script>
+</body>
+
+</html>

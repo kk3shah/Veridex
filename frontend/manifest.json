@@ -1,0 +1,15 @@
+{
+  "name": "Veridex Forensic",
+  "short_name": "Veridex",
+  "start_url": "/mobile",
+  "display": "standalone",
+  "background_color": "#0a0b1e",
+  "theme_color": "#0a0b1e",
+  "icons": [
+    {
+      "src": "/mobile-static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
