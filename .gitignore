@@ -4,7 +4,9 @@ venv/
 .env
 *.log
 *.txt
+!requirements.txt
 temp_*.jpg
+*_ela_tmp.jpg
 uploads/
 !README.md
 

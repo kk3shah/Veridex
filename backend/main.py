@@ -1,184 +1,116 @@
 import os
-import time
 import sys
-import shutil
+import time
 import uuid
-from typing import Optional, List
+import shutil
+from typing import List
 
-# Fix import path to allow 'backend' imports when running directly
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import uvicorn
 
-# Import Forensic Engines (Placeholders for now)
-# from backend.forensic_engine.image import analyze_image
-# from backend.forensic_engine.audio import analyze_audio
-# from backend.forensic_engine.video import analyze_video
-# from backend.utils.reporting import generate_report
+app = FastAPI(title="Veridex", description="AI image forensics API", version="2.0.0")
 
-app = FastAPI(
-    title="Veridex forensic API",
-    description="API for detecting AI-generated content in Image, Audio, and Video.",
-    version="1.0.0"
-)
-
-# CORS (Allow Frontend)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- Models ---
-class AnalysisResult(BaseModel):
-    id: str
-    score: int
-    risk_band: str  # "red", "amber", "green"
-    media_type: str
-    explanation: str
-    timestamp: float
-    filename: str
-
-# --- Storage ---
-# In-memory storage for MVP, or disk-based json for persistence?
-# MVP Requirements: "Store raw output... Store score..."
-# We will just write results to a JSON file or keep in memory for the run.
-RESULTS_DB = {}
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-# --- Helpers ---
-def get_risk_band(score: int) -> str:
-    if score <= 3: return "red"
-    if score <= 6: return "amber"
+# In-memory store; capped at 200 entries to prevent unbounded growth
+_RESULTS: dict = {}
+_MAX_RESULTS = 200
+
+
+class InsightDetail(BaseModel):
+    channel: str
+    score: float
+    detail: str
+
+
+class AnalysisResult(BaseModel):
+    id: str
+    score: int
+    verdict: str          # "Likely AI-Generated" | "Inconclusive" | "Likely Authentic"
+    confidence: str       # "High" | "Medium" | "Low — conflicting signals"
+    risk_band: str        # "red" | "amber" | "green"
+    explanation: str
+    insights: List[InsightDetail]
+    filename: str
+    timestamp: float
+
+
+def _risk_band(score: int) -> str:
+    if score <= 3:
+        return "red"
+    if score <= 6:
+        return "amber"
     return "green"
 
-# --- Endpoints ---
 
 @app.get("/health")
-def health_check():
-    return {"status": "online", "system": "Veridex MVP"}
+def health():
+    return {"status": "online", "version": "2.0.0"}
+
 
 @app.post("/analyze/image", response_model=AnalysisResult)
-async def analyze_image_endpoint(file: UploadFile = File(...)):
-    # 1. Save File
+async def analyze_image(file: UploadFile = File(...)):
     file_id = str(uuid.uuid4())
-    ext = file.filename.split('.')[-1]
+    ext = (file.filename or "upload").rsplit(".", 1)[-1].lower()
+    if ext not in {"jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif"}:
+        raise HTTPException(status_code=400, detail="Unsupported image format")
+
     path = os.path.join(UPLOAD_DIR, f"{file_id}.{ext}")
-    with open(path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    
-    # 2. Run Engine (Dynamic Import to avoid circular deps early on)
+    with open(path, "wb") as buf:
+        shutil.copyfileobj(file.file, buf)
+
     from backend.forensic_engine.image import analyze_image_file
-    
-    start_time = time.time()
-    result = analyze_image_file(path) # Returns dict {score, explanation, features}
-    
-    # 3. Format Response
-    score = result.get("score", 5)
-    
-    response = AnalysisResult(
-        id=file_id,
-        score=score,
-        risk_band=get_risk_band(score),
-        media_type="image",
-        explanation=result.get("explanation", "No explanation."),
-        timestamp=time.time(),
-        filename=file.filename
-    )
-    
-    RESULTS_DB[file_id] = response
-    return response
+    raw = analyze_image_file(path)
 
-@app.post("/analyze/audio", response_model=AnalysisResult)
-async def analyze_audio_endpoint(file: UploadFile = File(...)):
-    file_id = str(uuid.uuid4())
-    ext = file.filename.split('.')[-1]
-    path = os.path.join(UPLOAD_DIR, f"{file_id}.{ext}")
-    with open(path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    from backend.forensic_engine.audio import analyze_audio_file
-    result = analyze_audio_file(path)
-    
-    score = result.get("score", 5)
-    response = AnalysisResult(
+    result = AnalysisResult(
         id=file_id,
-        score=score,
-        risk_band=get_risk_band(score),
-        media_type="audio",
-        explanation=result.get("explanation", "No explanation."),
+        score=raw.get("score", 5),
+        verdict=raw.get("verdict", "Inconclusive"),
+        confidence=raw.get("confidence", "Low"),
+        risk_band=_risk_band(raw.get("score", 5)),
+        explanation=raw.get("explanation", ""),
+        insights=[InsightDetail(**i) for i in raw.get("insights", [])],
+        filename=file.filename or "unknown",
         timestamp=time.time(),
-        filename=file.filename
     )
-    RESULTS_DB[file_id] = response
-    return response
 
-@app.post("/analyze/video", response_model=AnalysisResult)
-async def analyze_video_endpoint(file: UploadFile = File(...)):
-    file_id = str(uuid.uuid4())
-    ext = file.filename.split('.')[-1]
-    path = os.path.join(UPLOAD_DIR, f"{file_id}.{ext}")
-    with open(path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    from backend.forensic_engine.video import analyze_video_file
-    result = analyze_video_file(path)
-    
-    score = result.get("score", 5)
-    response = AnalysisResult(
-        id=file_id,
-        score=score,
-        risk_band=get_risk_band(score),
-        media_type="video",
-        explanation=result.get("explanation", "No explanation."),
-        timestamp=time.time(),
-        filename=file.filename
-    )
-    RESULTS_DB[file_id] = response
-    return response
+    # Evict oldest entry if over cap
+    if len(_RESULTS) >= _MAX_RESULTS:
+        oldest = next(iter(_RESULTS))
+        _RESULTS.pop(oldest)
+    _RESULTS[file_id] = result
+    return result
 
-@app.get("/report/{id}")
-def get_report(id: str):
-    if id not in RESULTS_DB:
+
+@app.get("/report/{report_id}", response_model=AnalysisResult)
+def get_report(report_id: str):
+    if report_id not in _RESULTS:
         raise HTTPException(status_code=404, detail="Report not found")
-    return RESULTS_DB[id]
+    return _RESULTS[report_id]
 
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 
-# ... (Endpoints above)
-
-# Serve Frontend
-# Mount main frontend
+# Serve frontend
 app.mount("/static", StaticFiles(directory="frontend"), name="static")
-# Mount mobile frontend
-app.mount("/mobile-static", StaticFiles(directory="frontend/ios"), name="mobile-static")
+
 
 @app.get("/")
-async def read_index():
-    return FileResponse('frontend/index.html')
+async def index():
+    return FileResponse("frontend/index.html")
 
-@app.get("/mobile")
-async def read_mobile():
-    return FileResponse('frontend/ios/index.html')
-
-@app.get("/manifest.json")
-async def get_manifest():
-    return FileResponse('frontend/manifest.json')
-
-@app.get("/sw.js")
-async def get_sw():
-    return FileResponse('frontend/ios/sw.js', media_type='application/javascript')
-
-@app.get("/mobile-static/icon.svg")
-async def get_icon():
-    return FileResponse('frontend/ios/icon.svg')
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
-
